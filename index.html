@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warehouse Pro v8.0</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --success: #27ae60; }
+        body { font-family: sans-serif; background: #f4f7f6; margin: 0; padding: 15px; }
+        .card { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 15px; }
+        input { width: 100%; padding: 12px; margin: 5px 0; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; }
+        #reader { width: 100%; border-radius: 10px; background: #000; }
+        .preview-box { background: #e8f4fd; border: 2px solid var(--accent); padding: 15px; border-radius: 8px; text-align: center; margin-top: 10px; }
+        .btn-simpan { background: var(--accent); color: white; border: none; padding: 15px; width: 100%; border-radius: 6px; font-weight: bold; margin-top: 10px; }
+        .btn-simpan:disabled { background: #ccc; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }
+        th, td { border-bottom: 1px solid #eee; padding: 10px; text-align: left; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h3>1. Identitas</h3>
+        <input type="text" id="userName" placeholder="Nama Pengambil">
+        <input type="text" id="userDept" placeholder="Departemen">
+        <input type="text" id="userPurpose" placeholder="Keperluan/Untuk">
+        <input type="file" id="csvMaster" accept=".csv" onchange="loadMasterData(this)">
+        <p id="masterStatus" style="font-size:11px; color:green;"></p>
+    </div>
+
+    <div class="card">
+        <h3>2. Scanner</h3>
+        <div id="reader"></div>
+        
+        <div class="preview-box">
+            <div id="tempKode" style="font-weight:bold;">-</div>
+            <div id="tempNama" style="color:var(--accent);">Arahkan kamera...</div>
+            <div style="margin:5px 0;">Qty: <input type="number" id="tempQty" value="1" style="width:50px; text-align:center;"></div>
+            <button id="btnSimpan" class="btn-simpan" onclick="addToLog()" disabled>SIMPAN KE RIWAYAT</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>3. Riwayat</h3>
+        <button onclick="exportLog()" style="padding:10px; background:var(--success); color:white; border:none; border-radius:4px;">Download Excel</button>
+        <table id="tabelLog">
+            <thead><tr><th>Waktu</th><th>Barang</th><th>Qty</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+<script>
+    let masterBarang = {}; 
+    let logData = JSON.parse(localStorage.getItem('logs_v8')) || [];
+    let currentCode = null;
+
+    renderTable();
+
+    function loadMasterData(input) {
+        const reader = new FileReader();
+        reader.onload = e => {
+            e.target.result.split("\n").forEach(row => {
+                const cols = row.split(",");
+                if(cols.length >= 2) masterBarang[cols[0].trim()] = cols[1].trim();
+            });
+            document.getElementById('masterStatus').innerText = "✅ Master Terhubung";
+        };
+        reader.readAsText(input.files[0]);
+    }
+
+   // Ganti fungsi inisialisasi scanner Mas dengan ini
+function startManual() {
+    Html5Qrcode.getCameras().then(cameras => {
+        if (cameras && cameras.length > 0) {
+            const scanner = new Html5Qrcode("reader");
+            scanner.start(
+                { facingMode: "environment" }, 
+                { fps: 10, qrbox: { width: 250, height: 180 } },
+                onScanSuccess
+            ).catch(err => {
+                alert("Tetap ditolak! Silakan cek ikon gembok di pojok kiri atas browser Mas.");
+            });
+        }
+    }).catch(err => alert("Sistem tidak menemukan kamera atau izin ditolak permanen."));
+}
+    }
+
+    // Inisialisasi Scanner dengan UI Bawaan agar lebih stabil
+    const html5QrcodeScanner = new Html5QrcodeScanner("reader", { 
+        fps: 10, 
+        qrbox: { width: 250, height: 180 },
+        rememberLastUsedCamera: true,
+        supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
+    });
+    
+    html5QrcodeScanner.render(onScanSuccess);
+
+    function addToLog() {
+        logData.unshift({
+            waktu: new Date().toLocaleTimeString(),
+            nama: document.getElementById('userName').value || "-",
+            barang: document.getElementById('tempNama').innerText,
+            qty: document.getElementById('tempQty').value,
+            untuk: document.getElementById('userPurpose').value || "-",
+            kode: currentCode
+        });
+        localStorage.setItem('logs_v8', JSON.stringify(logData));
+        document.getElementById('btnSimpan').disabled = true;
+        document.getElementById('tempNama').innerText = "Tersimpan!";
+        renderTable();
+    }
+
+    function renderTable() {
+        document.querySelector("#tabelLog tbody").innerHTML = logData.map(item => `
+            <tr>
+                <td>${item.waktu}</td>
+                <td><b>${item.barang}</b><br><small>${item.nama}</small></td>
+                <td>${item.qty}</td>
+            </tr>
+        `).join('');
+    }
+
+    function exportLog() {
+        let csv = "Waktu,Nama,Barang,Qty,Keperluan,Kode\n";
+        logData.forEach(r => csv += `"${r.waktu}","${r.nama}","${r.barang}",${r.qty},"${r.untuk}","${r.kode}"\n`);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = `Laporan_Gudang.csv`;
+        a.click();
+    }
+</script>
+</body>
+</html>
